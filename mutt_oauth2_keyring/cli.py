@@ -31,12 +31,12 @@ import hashlib
 import logging
 import time
 from datetime import timedelta, datetime
-from pathlib import Path
 from pydantic import ValidationError
 import socket
 import http.server
-
-from mutt_oauth2_keyring.config import Settings
+import qrcode
+import io
+from mutt_oauth2_keyring.config import Settings, AuthFlow
 
 logging.basicConfig(
     format="%(levelname)s: %(message)s",
@@ -54,27 +54,27 @@ except ValidationError as e:
     sys.exit(1)
 
 
-def fetch_token(registration_name):
+def fetch_token(registration):
     token = {}
-    tk = keyring.get_password("mutt-oauth2", registration_name)
+    tk = keyring.get_password("mutt-oauth2", registration.name)
     if tk is not None:
         try:
             token = json.loads(tk)
         except json.decoder.JSONDecodeError:
             logger.error("Could not parse token, clearing")
-            keyring.set_password("mutt-oauth2", registration, json.dumps({}))
+            keyring.set_password("mutt-oauth2", registration.name, json.dumps({}))
     logger.debug(f"Obtained from keystore: {json.dumps(token)}")
     return token
 
 
-def save_token(registration_name, token):
-    keyring.set_password("mutt-oauth2", registration_name, json.dumps(token))
+def save_token(registration, token):
+    keyring.set_password("mutt-oauth2", registration.name, json.dumps(token))
 
 
-def clear_token(registration_name):
+def clear_token(registration):
     try:
-        keyring.delete_password("mutt-oauth2", registration_name)
-        logger.info(f"Token for registration{registration_name} cleared")
+        keyring.delete_password("mutt-oauth2", registration.name)
+        logger.info(f"Token for registration{registration.name} cleared")
     except keyring.errors.PasswordDeleteError as e:
         logger.error(e)
 
@@ -85,27 +85,28 @@ def access_token_valid(token):
     return token_exp and datetime.now() < datetime.fromisoformat(token_exp)
 
 
-def update_tokens(registration_name, r):
+def update_tokens(registration, r):
     """Takes a response dictionary, extracts tokens out of it, and updates token file."""
-    token = fetch_token(registration_name)
+    token = fetch_token(registration)
     token["access_token"] = r["access_token"]
     token["access_token_expiration"] = (
         datetime.now() + timedelta(seconds=int(r["expires_in"]))
     ).isoformat()
     if "refresh_token" in r:
         token["refresh_token"] = r["refresh_token"]
-    save_token(registration_name, token)
+    save_token(registration, token)
     logger.info(
         f"Obtained new access token, expires {token['access_token_expiration']}"
     )
     return token
 
 
-def access(registration_name, registration):
-    token = fetch_token(registration_name)
+def access(registration):
+    token = fetch_token(registration)
 
     if not token:
-        sys.exit('You must run script with "auth" at least once.')
+        logger.error("No token found, please authenticate first.")
+        sys.exit(1)
 
     if not access_token_valid(token):
         logger.info(
@@ -113,7 +114,7 @@ def access(registration_name, registration):
             "to obtain new access token."
         )
         if not token["refresh_token"]:
-            logger.error('No refresh token. Run script with "auth".')
+            logger.error("No refresh token available, please re-authenticate.")
             sys.exit(1)
 
         p = {"client_id": registration.client_id}
@@ -140,9 +141,9 @@ def access(registration_name, registration):
             logger.error(response["error"])
             if "error_description" in response:
                 logger.error(response["error_description"])
-            logger.error('Perhaps refresh token invalid. Try running once with "auth"')
+            logger.error("Refresh token failure, please re-authenticate.")
             sys.exit(1)
-        token = update_tokens(registration_name, response)
+        token = update_tokens(registration, response)
 
     if not access_token_valid(token):
         logger.error("No valid access token. This should not be able to happen.")
@@ -152,15 +153,15 @@ def access(registration_name, registration):
     print(token["access_token"])
 
 
-def auth(registration_name, registration, authflow):
-    token = fetch_token(registration_name)
+def auth(registration):
+    token = fetch_token(registration)
 
     if not token:
         token["email"] = registration.email
         token["access_token"] = ""
         token["access_token_expiration"] = ""
         token["refresh_token"] = ""
-        save_token(registration_name, token)
+        save_token(registration, token)
 
     p = {"client_id": registration.client_id}
 
@@ -170,7 +171,11 @@ def auth(registration_name, registration, authflow):
 
     p["scope"] = " ".join(registration.scopes)
 
-    if authflow in ("authcode", "localhostauthcode"):
+    if registration.auth_flow == AuthFlow.AUTHCODE:
+        if registration.authorization_endpoint is None:
+            logger.error("Missing authorization_endpoint in issuer response")
+            sys.exit(1)
+
         verifier = secrets.token_urlsafe(90)
         challenge = base64.urlsafe_b64encode(
             hashlib.sha256(verifier.encode()).digest()
@@ -178,7 +183,7 @@ def auth(registration_name, registration, authflow):
         redirect_uri = registration.redirect_uri
         listen_port = 0
 
-        if authflow == "localhostauthcode":
+        if registration.redirect_uri is None:
             # Find an available port to listen on
             s = socket.socket()
             s.bind(("127.0.0.1", 0))
@@ -196,7 +201,7 @@ def auth(registration_name, registration, authflow):
             }
         )
 
-        url = list(urllib.parse.urlparse(registration.authorize_endpoint))
+        url = list(urllib.parse.urlparse(registration.authorization_endpoint))
         query = dict(urllib.parse.parse_qsl(url[4]))
         query.update(p)
         url[4] = urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
@@ -204,7 +209,7 @@ def auth(registration_name, registration, authflow):
         print(urllib.parse.urlunparse(url))
 
         authcode = ""
-        if authflow == "authcode":
+        if registration.redirect_uri is not None:
             authcode = input(
                 "Visit displayed URL to retrieve authorization code. Enter "
                 "code from server (might be in browser address bar): "
@@ -293,10 +298,15 @@ def auth(registration_name, registration, authflow):
                 logger.error(response["error_description"])
             sys.exit(1)
 
-    elif authflow == "devicecode":
+    elif registration.auth_flow == AuthFlow.DEVICECODE:
+        if registration.device_authorization_endpoint is None:
+            logger.error("Missing device_authorization_endpoint")
+            sys.exit(1)
+
         try:
             response = urllib.request.urlopen(
-                registration.devicecode_endpoint, urllib.parse.urlencode(p).encode()
+                registration.device_authorization_endpoint,
+                urllib.parse.urlencode(p).encode(),
             )
         except urllib.error.HTTPError as err:
             print(err.code, err.reason)
@@ -312,8 +322,19 @@ def auth(registration_name, registration, authflow):
             if "error_description" in response:
                 logger.error(response["error_description"])
             sys.exit(1)
+
+        qr = qrcode.QRCode()
+        qr.add_data(response["verification_uri_complete"])
+        f = io.StringIO()
+        qr.print_ascii(out=f)
+        f.seek(0)
+
         print(
-            f"Please visit the following URL to authorize this application: {response['verification_uri_complete']}."
+            f"""
+Please visit the following URL to authorize this application:
+    {response['verification_uri_complete']}
+{f.read()}
+"""
         )
 
         p.update(
@@ -328,49 +349,53 @@ def auth(registration_name, registration, authflow):
 
         print("Polling...", end="", flush=True)
         while True:
-            time.sleep(interval)
-            print(".", end="", flush=True)
-
             try:
-                response = urllib.request.urlopen(
-                    registration.token_endpoint, urllib.parse.urlencode(p).encode()
-                )
-            except urllib.error.HTTPError as err:
-                # Not actually always an error, might just mean "keep trying..."
-                response = err
+                time.sleep(interval)
+                print(".", end="", flush=True)
 
-            response = response.read()
-            logger.debug(response)
-            response = json.loads(response)
+                try:
+                    response = urllib.request.urlopen(
+                        registration.token_endpoint, urllib.parse.urlencode(p).encode()
+                    )
+                except urllib.error.HTTPError as err:
+                    # Not actually always an error, might just mean "keep trying..."
+                    response = err
 
-            if "error" not in response:
-                break
-            if response["error"] == "authorization_declined":
-                print(" user declined authorization.")
-                sys.exit(1)
-            if response["error"] == "expired_token":
-                print(" too much time has elapsed.")
-                sys.exit(1)
-            if response["error"] != "authorization_pending":
-                print(response["error"])
-                if "error_description" in response:
-                    print(response["error_description"])
+                response = response.read()
+                logger.debug(response)
+                response = json.loads(response)
+
+                if "error" not in response:
+                    break
+                if response["error"] == "authorization_declined":
+                    print(" user declined authorization.")
+                    sys.exit(1)
+                if response["error"] == "expired_token":
+                    print(" too much time has elapsed.")
+                    sys.exit(1)
+                if response["error"] != "authorization_pending":
+                    print(response["error"])
+                    if "error_description" in response:
+                        print(response["error_description"])
+                    sys.exit(1)
+
+            except KeyboardInterrupt:
+                print()
+                logger.warning("User cancelled request")
                 sys.exit(1)
         print()
 
     else:
-        logger.error(f'Unknown OAuth2 flow "{authflow}.')
+        logger.error(f'Unknown OAuth2 flow "{registration.auth_flow}.')
         sys.exit(1)
 
-    update_tokens(registration_name, response)
+    update_tokens(registration, response)
 
 
 def main():
     ap = argparse.ArgumentParser(
         epilog="""
-    This script obtains and prints a valid OAuth2 access token.  State is maintained in the system keyring.  Run with "--verbose auth" to get started or whenever all
-    tokens have expired, optionally with "authflow" to override the default authorization
-    flow.
+    This script obtains and prints a valid OAuth2 access token.  State is maintained in the system keyring.
     """
     )
     ap.add_argument("-v", "--verbose", action="store_true", help="increase verbosity")
@@ -386,17 +411,9 @@ def main():
     subparsers = ap.add_subparsers(
         help="Action to perform", dest="action", required=True
     )
-    subparser = subparsers.add_parser("auth", help="Run the authorisation flow")
-    subparser.add_argument(
-        "--authflow",
-        type=str,
-        choices=["authcode", "localhostauthcode", "devicecode"],
-        default="authcode",
-    )
-    subparser = subparsers.add_parser(
-        "access", help="Retrieve or refresh an access token"
-    )
-    subparser = subparsers.add_parser("clear", help="Clear stored token")
+    subparsers.add_parser("auth", help="Run the authorisation flow")
+    subparsers.add_parser("access", help="Retrieve or refresh an access token")
+    subparsers.add_parser("clear", help="Clear stored token")
     args = ap.parse_args()
 
     if args.debug:
@@ -413,12 +430,47 @@ def main():
         None,
     )
 
+    if registration.issuer_endpoint is not None:
+        try:
+            response = urllib.request.urlopen(registration.issuer_endpoint)
+        except urllib.error.HTTPError as err:
+            logger.warning(f"Error fetching issuer_endpoint: {err.code} {err.reason}")
+            response = err
+
+        response = response.read()
+        logger.debug(response)
+
+        try:
+            issuer = json.loads(response)
+        except json.decoder.JSONDecodeError:
+            logger.error("Error decoding issuer_endpoint JSON payload")
+            sys.exit(1)
+
+        if "error" in issuer:
+            logger.error(issuer["error"])
+
+            if "error_description" in issuer:
+                logger.error(issuer["error_description"])
+            sys.exit(1)
+
+        for endpoint in (
+            "authorization_endpoint",
+            "device_authorization_endpoint",
+            "token_endpoint",
+        ):
+            if getattr(registration, endpoint) is None:
+                setattr(registration, endpoint, issuer.get(endpoint, None))
+
+        if registration.token_endpoint is None:
+            logger.error("Missing token_endpoint in issuer response")
+            sys.exit(1)
+
     if args.action == "auth":
-        auth(args.registration, registration, args.authflow)
+        auth(registration)
     elif args.action == "access":
-        access(args.registration, registration)
+        access(registration)
     elif args.action == "clear":
-        clear_token(args.registration)
+        clear_token(registration)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,6 @@
 import os
-import sys
 from enum import Enum
-from pydantic import (
-    AfterValidator,
-    field_validator,
-    HttpUrl
-)
+from pydantic import AfterValidator, field_validator, HttpUrl, model_validator
 from pydantic_core import PydanticCustomError
 from pydantic_settings import (
     BaseSettings,
@@ -14,6 +9,7 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 from typing import Annotated, List, Optional
+from typing_extensions import Self
 
 
 class SaslMethod(str, Enum):
@@ -21,20 +17,54 @@ class SaslMethod(str, Enum):
     XOAUTH2 = "XOAUTH2"
 
 
+class AuthFlow(str, Enum):
+    AUTHCODE = "authcode"
+    DEVICECODE = "devicecode"
+
+
 class Registration(BaseSettings):
     name: str
-    # FIXME: Not yet implemented
     issuer_endpoint: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
-    authorize_endpoint: Annotated[HttpUrl, AfterValidator(str)]
-    token_endpoint: Annotated[HttpUrl, AfterValidator(str)]
-    devicecode_endpoint: Annotated[HttpUrl, AfterValidator(str)]
-    redirect_uri: Annotated[HttpUrl, AfterValidator(str)]
+    authorization_endpoint: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
+    token_endpoint: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
+    device_authorization_endpoint: Optional[Annotated[HttpUrl, AfterValidator(str)]] = (
+        None
+    )
+    redirect_uri: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
+    auth_flow: AuthFlow = AuthFlow.AUTHCODE
     email: str
     sasl_method: SaslMethod
     scopes: List[str]
     client_id: str
     client_secret: Optional[str] = None
     tenant: Optional[str] = None
+
+    @model_validator(mode="after")
+    def check_endpoints(self) -> Self:
+        if self.issuer_endpoint is not None:
+            return self
+
+        if self.token_endpoint is None:
+            raise PydanticCustomError(
+                "missing_token_endpoint",
+                f"Missing token_endpoint for registration {self.name}",
+            )
+
+        if self.auth_flow == AuthFlow.AUTHCODE and self.authorization_endpoint is None:
+            raise PydanticCustomError(
+                "missing_authorization_endpoint",
+                f"Missing authorization_endpoint for registration {self.name} with flow {self.auth_flow.value}",
+            )
+
+        if (
+            self.auth_flow == AuthFlow.DEVICECODE
+            and self.device_authorization_endpoint is None
+        ):
+            raise PydanticCustomError(
+                "missing_device_authorization_endpoint",
+                f"Missing device_authorization_endpoint for registration {self.name} with flow {self.auth_flow.value}",
+            )
+        return self
 
 
 class Settings(BaseSettings):
@@ -75,6 +105,8 @@ class Settings(BaseSettings):
             ),
             YamlConfigSettingsSource(
                 settings_cls,
-                yaml_file=os.path.expanduser("~/.config/mutt-oauth2-keyring/config.yaml"),
+                yaml_file=os.path.expanduser(
+                    "~/.config/mutt-oauth2-keyring/config.yaml"
+                ),
             ),
         )
