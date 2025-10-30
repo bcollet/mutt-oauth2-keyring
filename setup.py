@@ -8,7 +8,7 @@ setup(
     packages=find_packages(),
     #long_description=open("README.md").read(),
     #long_description_content_type="text/markdown",
-    install_requires=["keyring", "pydantic-settings","PyYAML"],
+    install_requires=["keyring", "pydantic-settings", "PyYAML", "qrcode"],
     keywords=["mutt", "oauth2", "mail"],
     version="0.0.1",
     classifiers=[

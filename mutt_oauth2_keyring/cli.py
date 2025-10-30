@@ -37,6 +37,8 @@ import socket
 import http.server
 
 from mutt_oauth2_keyring.config import Settings
+import qrcode
+import io
 
 logging.basicConfig(
     format="%(levelname)s: %(message)s",
@@ -312,8 +314,19 @@ def auth(registration_name, registration, authflow):
             if "error_description" in response:
                 logger.error(response["error_description"])
             sys.exit(1)
+
+        qr = qrcode.QRCode()
+        qr.add_data(response["verification_uri_complete"])
+        f = io.StringIO()
+        qr.print_ascii(out=f)
+        f.seek(0)
+
         print(
-            f"Please visit the following URL to authorize this application: {response['verification_uri_complete']}."
+            f"""
+Please visit the following URL to authorize this application:
+    {response['verification_uri_complete']}
+{f.read()}
+"""
         )
 
         p.update(
