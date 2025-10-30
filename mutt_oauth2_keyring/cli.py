@@ -172,6 +172,10 @@ def auth(registration):
     p["scope"] = " ".join(registration.scopes)
 
     if registration.auth_flow == AuthFlow.AUTHCODE:
+        if registration.authorization_endpoint is None:
+            logger.error("Missing authorization_endpoint in issuer response")
+            sys.exit(1)
+
         verifier = secrets.token_urlsafe(90)
         challenge = base64.urlsafe_b64encode(
             hashlib.sha256(verifier.encode()).digest()
@@ -295,6 +299,10 @@ def auth(registration):
             sys.exit(1)
 
     elif registration.auth_flow == AuthFlow.DEVICECODE:
+        if registration.device_authorization_endpoint is None:
+            logger.error("Missing device_authorization_endpoint")
+            sys.exit(1)
+
         try:
             response = urllib.request.urlopen(
                 registration.device_authorization_endpoint,
@@ -421,6 +429,41 @@ def main():
         ),
         None,
     )
+
+    if registration.issuer_endpoint is not None:
+        try:
+            response = urllib.request.urlopen(registration.issuer_endpoint)
+        except urllib.error.HTTPError as err:
+            logger.warning(f"Error fetching issuer_endpoint: {err.code} {err.reason}")
+            response = err
+
+        response = response.read()
+        logger.debug(response)
+
+        try:
+            issuer = json.loads(response)
+        except json.decoder.JSONDecodeError:
+            logger.error("Error decoding issuer_endpoint JSON payload")
+            sys.exit(1)
+
+        if "error" in issuer:
+            logger.error(issuer["error"])
+
+            if "error_description" in issuer:
+                logger.error(issuer["error_description"])
+            sys.exit(1)
+
+        for endpoint in (
+            "authorization_endpoint",
+            "device_authorization_endpoint",
+            "token_endpoint",
+        ):
+            if getattr(registration, endpoint) is None:
+                setattr(registration, endpoint, issuer.get(endpoint, None))
+
+        if registration.token_endpoint is None:
+            logger.error("Missing token_endpoint in issuer response")
+            sys.exit(1)
 
     if args.action == "auth":
         auth(registration)
