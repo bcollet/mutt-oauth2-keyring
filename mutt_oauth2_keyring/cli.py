@@ -197,7 +197,7 @@ def auth(registration):
             }
         )
 
-        url = list(urllib.parse.urlparse(registration.authorize_endpoint))
+        url = list(urllib.parse.urlparse(registration.authorization_endpoint))
         query = dict(urllib.parse.parse_qsl(url[4]))
         query.update(p)
         url[4] = urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
@@ -297,7 +297,8 @@ def auth(registration):
     elif registration.auth_flow == AuthFlow.DEVICECODE:
         try:
             response = urllib.request.urlopen(
-                registration.devicecode_endpoint, urllib.parse.urlencode(p).encode()
+                registration.device_authorization_endpoint,
+                urllib.parse.urlencode(p).encode(),
             )
         except urllib.error.HTTPError as err:
             print(err.code, err.reason)

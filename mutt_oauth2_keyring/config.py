@@ -30,9 +30,9 @@ class Registration(BaseSettings):
     name: str
     # FIXME: Not yet implemented
     issuer_endpoint: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
-    authorize_endpoint: Annotated[HttpUrl, AfterValidator(str)]
+    authorization_endpoint: Annotated[HttpUrl, AfterValidator(str)]
     token_endpoint: Annotated[HttpUrl, AfterValidator(str)]
-    devicecode_endpoint: Annotated[HttpUrl, AfterValidator(str)]
+    device_authorization_endpoint: Annotated[HttpUrl, AfterValidator(str)]
     redirect_uri: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
     auth_flow: AuthFlow = AuthFlow.AUTHCODE
     email: str
