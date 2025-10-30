@@ -21,6 +21,11 @@ class SaslMethod(str, Enum):
     XOAUTH2 = "XOAUTH2"
 
 
+class AuthFlow(str, Enum):
+    AUTHCODE = "authcode"
+    DEVICECODE = "devicecode"
+
+
 class Registration(BaseSettings):
     name: str
     # FIXME: Not yet implemented
@@ -28,7 +33,8 @@ class Registration(BaseSettings):
     authorize_endpoint: Annotated[HttpUrl, AfterValidator(str)]
     token_endpoint: Annotated[HttpUrl, AfterValidator(str)]
     devicecode_endpoint: Annotated[HttpUrl, AfterValidator(str)]
-    redirect_uri: Annotated[HttpUrl, AfterValidator(str)]
+    redirect_uri: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
+    auth_flow: AuthFlow = AuthFlow.AUTHCODE
     email: str
     sasl_method: SaslMethod
     scopes: List[str]

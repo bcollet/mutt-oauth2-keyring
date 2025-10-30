@@ -35,10 +35,9 @@ from pathlib import Path
 from pydantic import ValidationError
 import socket
 import http.server
-
-from mutt_oauth2_keyring.config import Settings
 import qrcode
 import io
+from mutt_oauth2_keyring.config import Settings, AuthFlow
 
 logging.basicConfig(
     format="%(levelname)s: %(message)s",
@@ -56,27 +55,27 @@ except ValidationError as e:
     sys.exit(1)
 
 
-def fetch_token(registration_name):
+def fetch_token(registration):
     token = {}
-    tk = keyring.get_password("mutt-oauth2", registration_name)
+    tk = keyring.get_password("mutt-oauth2", registration.name)
     if tk is not None:
         try:
             token = json.loads(tk)
         except json.decoder.JSONDecodeError:
             logger.error("Could not parse token, clearing")
-            keyring.set_password("mutt-oauth2", registration, json.dumps({}))
+            keyring.set_password("mutt-oauth2", registration.name, json.dumps({}))
     logger.debug(f"Obtained from keystore: {json.dumps(token)}")
     return token
 
 
-def save_token(registration_name, token):
-    keyring.set_password("mutt-oauth2", registration_name, json.dumps(token))
+def save_token(registration, token):
+    keyring.set_password("mutt-oauth2", registration.name, json.dumps(token))
 
 
-def clear_token(registration_name):
+def clear_token(registration):
     try:
-        keyring.delete_password("mutt-oauth2", registration_name)
-        logger.info(f"Token for registration{registration_name} cleared")
+        keyring.delete_password("mutt-oauth2", registration.name)
+        logger.info(f"Token for registration{registration.name} cleared")
     except keyring.errors.PasswordDeleteError as e:
         logger.error(e)
 
@@ -87,24 +86,24 @@ def access_token_valid(token):
     return token_exp and datetime.now() < datetime.fromisoformat(token_exp)
 
 
-def update_tokens(registration_name, r):
+def update_tokens(registration, r):
     """Takes a response dictionary, extracts tokens out of it, and updates token file."""
-    token = fetch_token(registration_name)
+    token = fetch_token(registration)
     token["access_token"] = r["access_token"]
     token["access_token_expiration"] = (
         datetime.now() + timedelta(seconds=int(r["expires_in"]))
     ).isoformat()
     if "refresh_token" in r:
         token["refresh_token"] = r["refresh_token"]
-    save_token(registration_name, token)
+    save_token(registration, token)
     logger.info(
         f"Obtained new access token, expires {token['access_token_expiration']}"
     )
     return token
 
 
-def access(registration_name, registration):
-    token = fetch_token(registration_name)
+def access(registration):
+    token = fetch_token(registration)
 
     if not token:
         sys.exit('You must run script with "auth" at least once.')
@@ -144,7 +143,7 @@ def access(registration_name, registration):
                 logger.error(response["error_description"])
             logger.error('Perhaps refresh token invalid. Try running once with "auth"')
             sys.exit(1)
-        token = update_tokens(registration_name, response)
+        token = update_tokens(registration, response)
 
     if not access_token_valid(token):
         logger.error("No valid access token. This should not be able to happen.")
@@ -154,15 +153,15 @@ def access(registration_name, registration):
     print(token["access_token"])
 
 
-def auth(registration_name, registration, authflow):
-    token = fetch_token(registration_name)
+def auth(registration):
+    token = fetch_token(registration)
 
     if not token:
         token["email"] = registration.email
         token["access_token"] = ""
         token["access_token_expiration"] = ""
         token["refresh_token"] = ""
-        save_token(registration_name, token)
+        save_token(registration, token)
 
     p = {"client_id": registration.client_id}
 
@@ -172,7 +171,7 @@ def auth(registration_name, registration, authflow):
 
     p["scope"] = " ".join(registration.scopes)
 
-    if authflow in ("authcode", "localhostauthcode"):
+    if registration.auth_flow == AuthFlow.AUTHCODE:
         verifier = secrets.token_urlsafe(90)
         challenge = base64.urlsafe_b64encode(
             hashlib.sha256(verifier.encode()).digest()
@@ -180,7 +179,7 @@ def auth(registration_name, registration, authflow):
         redirect_uri = registration.redirect_uri
         listen_port = 0
 
-        if authflow == "localhostauthcode":
+        if registration.redirect_uri is None:
             # Find an available port to listen on
             s = socket.socket()
             s.bind(("127.0.0.1", 0))
@@ -206,7 +205,7 @@ def auth(registration_name, registration, authflow):
         print(urllib.parse.urlunparse(url))
 
         authcode = ""
-        if authflow == "authcode":
+        if registration.redirect_uri is not None:
             authcode = input(
                 "Visit displayed URL to retrieve authorization code. Enter "
                 "code from server (might be in browser address bar): "
@@ -295,7 +294,7 @@ def auth(registration_name, registration, authflow):
                 logger.error(response["error_description"])
             sys.exit(1)
 
-    elif authflow == "devicecode":
+    elif registration.auth_flow == AuthFlow.DEVICECODE:
         try:
             response = urllib.request.urlopen(
                 registration.devicecode_endpoint, urllib.parse.urlencode(p).encode()
@@ -372,10 +371,10 @@ Please visit the following URL to authorize this application:
         print()
 
     else:
-        logger.error(f'Unknown OAuth2 flow "{authflow}.')
+        logger.error(f'Unknown OAuth2 flow "{registration.auth_flow}.')
         sys.exit(1)
 
-    update_tokens(registration_name, response)
+    update_tokens(registration, response)
 
 
 def main():
@@ -399,17 +398,9 @@ def main():
     subparsers = ap.add_subparsers(
         help="Action to perform", dest="action", required=True
     )
-    subparser = subparsers.add_parser("auth", help="Run the authorisation flow")
-    subparser.add_argument(
-        "--authflow",
-        type=str,
-        choices=["authcode", "localhostauthcode", "devicecode"],
-        default="authcode",
-    )
-    subparser = subparsers.add_parser(
-        "access", help="Retrieve or refresh an access token"
-    )
-    subparser = subparsers.add_parser("clear", help="Clear stored token")
+    subparsers.add_parser("auth", help="Run the authorisation flow")
+    subparsers.add_parser("access", help="Retrieve or refresh an access token")
+    subparsers.add_parser("clear", help="Clear stored token")
     args = ap.parse_args()
 
     if args.debug:
@@ -427,11 +418,11 @@ def main():
     )
 
     if args.action == "auth":
-        auth(args.registration, registration, args.authflow)
+        auth(registration)
     elif args.action == "access":
-        access(args.registration, registration)
+        access(registration)
     elif args.action == "clear":
-        clear_token(args.registration)
+        clear_token(registration)
 
 
 if __name__ == "__main__":
