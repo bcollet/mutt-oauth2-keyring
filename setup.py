@@ -10,7 +10,7 @@ setup(
     long_description_content_type="text/markdown",
     install_requires=["keyring", "pydantic-settings", "PyYAML", "qrcode"],
     keywords=["mutt", "oauth2", "mail"],
-    version="0.0.2",
+    version="0.0.3",
     classifiers=[
         "Intended Audience :: Developers",
         "Development Status :: 3 - Alpha",
