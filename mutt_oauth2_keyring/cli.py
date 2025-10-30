@@ -340,33 +340,39 @@ Please visit the following URL to authorize this application:
 
         print("Polling...", end="", flush=True)
         while True:
-            time.sleep(interval)
-            print(".", end="", flush=True)
-
             try:
-                response = urllib.request.urlopen(
-                    registration.token_endpoint, urllib.parse.urlencode(p).encode()
-                )
-            except urllib.error.HTTPError as err:
-                # Not actually always an error, might just mean "keep trying..."
-                response = err
+                time.sleep(interval)
+                print(".", end="", flush=True)
 
-            response = response.read()
-            logger.debug(response)
-            response = json.loads(response)
+                try:
+                    response = urllib.request.urlopen(
+                        registration.token_endpoint, urllib.parse.urlencode(p).encode()
+                    )
+                except urllib.error.HTTPError as err:
+                    # Not actually always an error, might just mean "keep trying..."
+                    response = err
 
-            if "error" not in response:
-                break
-            if response["error"] == "authorization_declined":
-                print(" user declined authorization.")
-                sys.exit(1)
-            if response["error"] == "expired_token":
-                print(" too much time has elapsed.")
-                sys.exit(1)
-            if response["error"] != "authorization_pending":
-                print(response["error"])
-                if "error_description" in response:
-                    print(response["error_description"])
+                response = response.read()
+                logger.debug(response)
+                response = json.loads(response)
+
+                if "error" not in response:
+                    break
+                if response["error"] == "authorization_declined":
+                    print(" user declined authorization.")
+                    sys.exit(1)
+                if response["error"] == "expired_token":
+                    print(" too much time has elapsed.")
+                    sys.exit(1)
+                if response["error"] != "authorization_pending":
+                    print(response["error"])
+                    if "error_description" in response:
+                        print(response["error_description"])
+                    sys.exit(1)
+
+            except KeyboardInterrupt:
+                print()
+                logger.warning("User cancelled request")
                 sys.exit(1)
         print()
 
