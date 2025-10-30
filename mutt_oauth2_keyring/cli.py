@@ -31,7 +31,6 @@ import hashlib
 import logging
 import time
 from datetime import timedelta, datetime
-from pathlib import Path
 from pydantic import ValidationError
 import socket
 import http.server
@@ -106,7 +105,8 @@ def access(registration):
     token = fetch_token(registration)
 
     if not token:
-        sys.exit('You must run script with "auth" at least once.')
+        logger.error("No token found, please authenticate first.")
+        sys.exit(1)
 
     if not access_token_valid(token):
         logger.info(
@@ -114,7 +114,7 @@ def access(registration):
             "to obtain new access token."
         )
         if not token["refresh_token"]:
-            logger.error('No refresh token. Run script with "auth".')
+            logger.error("No refresh token available, please re-authenticate.")
             sys.exit(1)
 
         p = {"client_id": registration.client_id}
@@ -141,7 +141,7 @@ def access(registration):
             logger.error(response["error"])
             if "error_description" in response:
                 logger.error(response["error_description"])
-            logger.error('Perhaps refresh token invalid. Try running once with "auth"')
+            logger.error("Refresh token failure, please re-authenticate.")
             sys.exit(1)
         token = update_tokens(registration, response)
 
@@ -387,9 +387,7 @@ Please visit the following URL to authorize this application:
 def main():
     ap = argparse.ArgumentParser(
         epilog="""
-    This script obtains and prints a valid OAuth2 access token.  State is maintained in the system keyring.  Run with "--verbose auth" to get started or whenever all
-    tokens have expired, optionally with "authflow" to override the default authorization
-    flow.
+    This script obtains and prints a valid OAuth2 access token.  State is maintained in the system keyring.
     """
     )
     ap.add_argument("-v", "--verbose", action="store_true", help="increase verbosity")

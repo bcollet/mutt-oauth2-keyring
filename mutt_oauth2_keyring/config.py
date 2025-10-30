@@ -1,5 +1,4 @@
 import os
-import sys
 from enum import Enum
 from pydantic import (
     AfterValidator,
@@ -81,6 +80,8 @@ class Settings(BaseSettings):
             ),
             YamlConfigSettingsSource(
                 settings_cls,
-                yaml_file=os.path.expanduser("~/.config/mutt-oauth2-keyring/config.yaml"),
+                yaml_file=os.path.expanduser(
+                    "~/.config/mutt-oauth2-keyring/config.yaml"
+                ),
             ),
         )
