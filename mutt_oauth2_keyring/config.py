@@ -12,11 +12,6 @@ from typing import Annotated, List, Optional
 from typing_extensions import Self
 
 
-class SaslMethod(str, Enum):
-    OAUTHBEARER = "OAUTHBEARER"
-    XOAUTH2 = "XOAUTH2"
-
-
 class AuthFlow(str, Enum):
     AUTHCODE = "authcode"
     DEVICECODE = "devicecode"
@@ -33,7 +28,6 @@ class Registration(BaseSettings):
     redirect_uri: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
     auth_flow: AuthFlow = AuthFlow.AUTHCODE
     email: str
-    sasl_method: SaslMethod
     scopes: List[str]
     client_id: str
     client_secret: Optional[str] = None

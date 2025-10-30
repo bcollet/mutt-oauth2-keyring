@@ -25,7 +25,6 @@ registrations:
   redirect_uri: https://login.microsoftonline.com/example.onmicrosoft.com/oauth2/nativeclient
   tenant: example.onmicrosoft.com
   email: user@example.com
-  sasl_method: XOAUTH2
   scopes:
   - offline_access
   - https://outlook.office.com/IMAP.AccessAsUser.All
