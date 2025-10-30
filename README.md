@@ -18,9 +18,10 @@ The default configuration file is located at
 ---
 registrations:
 - name: example.com
-  authorize_endpoint: https://login.microsoftonline.com/example.onmicrosoft.com/oauth2/v2.0/authorize
-  devicecode_endpoint: https://login.microsoftonline.com/example.onmicrosoft.com/oauth2/v2.0/devicecode
+  authorization_endpoint: https://login.microsoftonline.com/example.onmicrosoft.com/oauth2/v2.0/authorize
+  device_authorization_endpoint: https://login.microsoftonline.com/example.onmicrosoft.com/oauth2/v2.0/devicecode
   token_endpoint: https://login.microsoftonline.com/example.onmicrosoft.com/oauth2/v2.0/token
+  auth_flow: authcode
   redirect_uri: https://login.microsoftonline.com/example.onmicrosoft.com/oauth2/nativeclient
   tenant: example.onmicrosoft.com
   email: user@example.com
