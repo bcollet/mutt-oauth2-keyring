@@ -1,0 +1,29 @@
+[project]
+name = "mutt-oauth2-keyring"
+version = "0.0.4"
+description = "Mutt Oauth2 helper using system keyring as backend storage"
+readme = "README.md"
+dependencies = ["keyring", "pydantic-settings", "PyYAML", "qrcode"]
+authors = [
+  {name = "Alexander Perlis"},
+  {name = "Benjamin Collet", email = "benjamin@collet.eu"}
+]
+
+[project.scripts]
+mutt-oauth2-keyring = "mutt_oauth2_keyring.cli:main"
+
+[tool.ruff]
+# Line length (same as Black)
+line-length = 88
+
+[tool.ruff.lint]
+# Enable rules:
+# E: pycodestyle errors
+# F: Pyflakes
+# I: isort (sort imports)
+# B: flake8-bugbear (common bugs)
+# UP: pyupgrade (modernize syntax)
+select = ["E", "F", "I", "B", "UP"]
+
+# Ignore specific rules if necessary
+ignore = []
