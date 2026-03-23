@@ -19,24 +19,26 @@
 #   02110-1301, USA.
 """Mutt OAuth2 token management with Keyring support"""
 
-import sys
-import json
 import argparse
-import keyring
+import base64
+import hashlib
+import http.server
+import io
+import json
+import logging
+import secrets
+import socket
+import sys
+import time
 import urllib.parse
 import urllib.request
-import base64
-import secrets
-import hashlib
-import logging
-import time
-from datetime import timedelta, datetime
-from pydantic import ValidationError
-import socket
-import http.server
+from datetime import datetime, timedelta
+
+import keyring
 import qrcode
-import io
-from mutt_oauth2_keyring.config import Settings, AuthFlow
+from pydantic import ValidationError
+
+from mutt_oauth2_keyring.config import AuthFlow, Settings
 
 logging.basicConfig(
     format="%(levelname)s: %(message)s",
@@ -49,7 +51,8 @@ try:
 except ValidationError as e:
     for error in e.errors():
         logger.error(
-            f"Configuration error: {error['msg']}: {'.'.join(str(node) for node in error['loc'])}"
+            f"Configuration error: {error['msg']}: "
+            f"{'.'.join(str(node) for node in error['loc'])}"
         )
     sys.exit(1)
 
@@ -80,13 +83,15 @@ def clear_token(registration):
 
 
 def access_token_valid(token):
-    """Returns True when stored access token exists and is still valid at this time."""
+    """Returns True when stored access token exists and is still valid at this
+    time."""
     token_exp = token["access_token_expiration"]
     return token_exp and datetime.now() < datetime.fromisoformat(token_exp)
 
 
 def update_tokens(registration, r):
-    """Takes a response dictionary, extracts tokens out of it, and updates token file."""
+    """Takes a response dictionary, extracts tokens out of it, and updates
+    token file."""
     token = fetch_token(registration)
     token["access_token"] = r["access_token"]
     token["access_token_expiration"] = (
@@ -332,7 +337,7 @@ def auth(registration):
         print(
             f"""
 Please visit the following URL to authorize this application:
-    {response['verification_uri_complete']}
+    {response["verification_uri_complete"]}
 {f.read()}
 """
         )
@@ -395,7 +400,8 @@ Please visit the following URL to authorize this application:
 def main():
     ap = argparse.ArgumentParser(
         epilog="""
-    This script obtains and prints a valid OAuth2 access token.  State is maintained in the system keyring.
+    This script obtains and prints a valid OAuth2 access token.
+    State is maintained in the system keyring.
     """
     )
     ap.add_argument("-v", "--verbose", action="store_true", help="increase verbosity")
