@@ -1,6 +1,8 @@
 import os
 from enum import Enum
-from pydantic import AfterValidator, field_validator, HttpUrl, model_validator
+from typing import Annotated
+
+from pydantic import AfterValidator, HttpUrl, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from pydantic_settings import (
     BaseSettings,
@@ -8,7 +10,6 @@ from pydantic_settings import (
     PydanticBaseSettingsSource,
     YamlConfigSettingsSource,
 )
-from typing import Annotated, List, Optional
 from typing_extensions import Self
 
 
@@ -19,19 +20,17 @@ class AuthFlow(str, Enum):
 
 class Registration(BaseSettings):
     name: str
-    issuer_endpoint: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
-    authorization_endpoint: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
-    token_endpoint: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
-    device_authorization_endpoint: Optional[Annotated[HttpUrl, AfterValidator(str)]] = (
-        None
-    )
-    redirect_uri: Optional[Annotated[HttpUrl, AfterValidator(str)]] = None
+    issuer_endpoint: Annotated[HttpUrl, AfterValidator(str)] | None = None
+    authorization_endpoint: Annotated[HttpUrl, AfterValidator(str)] | None = None
+    token_endpoint: Annotated[HttpUrl, AfterValidator(str)] | None = None
+    device_authorization_endpoint: Annotated[HttpUrl, AfterValidator(str)] | None = None
+    redirect_uri: Annotated[HttpUrl, AfterValidator(str)] | None = None
     auth_flow: AuthFlow = AuthFlow.AUTHCODE
     email: str
-    scopes: List[str]
+    scopes: list[str]
     client_id: str
-    client_secret: Optional[str] = None
-    tenant: Optional[str] = None
+    client_secret: str | None = None
+    tenant: str | None = None
 
     @model_validator(mode="after")
     def check_endpoints(self) -> Self:
@@ -47,7 +46,10 @@ class Registration(BaseSettings):
         if self.auth_flow == AuthFlow.AUTHCODE and self.authorization_endpoint is None:
             raise PydanticCustomError(
                 "missing_authorization_endpoint",
-                f"Missing authorization_endpoint for registration {self.name} with flow {self.auth_flow.value}",
+                (
+                    "Missing authorization_endpoint for registration "
+                    f"{self.name} with flow {self.auth_flow.value}"
+                ),
             )
 
         if (
@@ -56,7 +58,10 @@ class Registration(BaseSettings):
         ):
             raise PydanticCustomError(
                 "missing_device_authorization_endpoint",
-                f"Missing device_authorization_endpoint for registration {self.name} with flow {self.auth_flow.value}",
+                (
+                    "Missing device_authorization_endpoint for registration "
+                    f"{self.name} with flow {self.auth_flow.value}"
+                ),
             )
         return self
 
