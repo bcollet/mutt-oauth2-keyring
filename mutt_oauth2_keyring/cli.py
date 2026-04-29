@@ -258,7 +258,8 @@ def auth(registration):
 
             with http.server.HTTPServer(("127.0.0.1", listen_port), MyHandler) as httpd:
                 try:
-                    httpd.handle_request()
+                    while not authcode:
+                        httpd.handle_request()
                 except KeyboardInterrupt:
                     pass
 

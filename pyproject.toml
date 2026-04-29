@@ -1,6 +1,6 @@
 [project]
 name = "mutt-oauth2-keyring"
-version = "0.0.4"
+version = "0.0.5"
 description = "Mutt Oauth2 helper using system keyring as backend storage"
 readme = "README.md"
 dependencies = ["keyring", "pydantic-settings", "PyYAML", "qrcode"]
